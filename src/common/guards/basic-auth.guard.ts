@@ -1,13 +1,15 @@
-// src/common/guards/basic-auth.guard.ts
 import {
   CanActivate,
   ExecutionContext,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 
 @Injectable()
 export class BasicAuthGuard implements CanActivate {
+  constructor(private readonly configService: ConfigService) {}
+
   canActivate(context: ExecutionContext): boolean {
     const request = context.switchToHttp().getRequest();
     const authHeader = request.headers['authorization'];
@@ -23,10 +25,10 @@ export class BasicAuthGuard implements CanActivate {
     );
     const [username, password] = credentials.split(':');
 
-    const BASIC_AUTH_USER = process.env['BASIC_AUTH_USER'];
-    const BASIC_AUTH_PASS = process.env['BASIC_AUTH_PASS'];
+    const expectedUser = this.configService.get<string>('BASIC_AUTH_USER');
+    const expectedPass = this.configService.get<string>('BASIC_AUTH_PASS');
 
-    if (username === BASIC_AUTH_USER && password === BASIC_AUTH_PASS) {
+    if (username === expectedUser && password === expectedPass) {
       // Tempelkan data identitas dasar ke request
       request['user'] = { username, role: 'system', authType: 'basic' };
       return true;

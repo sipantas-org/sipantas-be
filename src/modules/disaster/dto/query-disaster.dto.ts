@@ -1,6 +1,6 @@
 // src/housing-assessment-part/dto/query-housing-assessment-part.dto.ts
 import { IsOptional, IsString, IsEnum, Matches } from 'class-validator';
-import { QueryDefaultDto } from '../../../dto/query-default.dto.js';
+import { QueryDefaultDto } from '../../../common/dto/query-default.dto.js';
 import { DisasterStatus } from '../../../generated/prisma/enums.js';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Prisma } from '../../../generated/prisma/client.js';

@@ -5,7 +5,7 @@ import {
   ApprovalStatus,
   SurveyorStatus,
 } from '../../../generated/prisma/enums.js';
-import type { ApprovalUser } from '../entities/auth.entity.js';
+import type { ApprovalUser } from '../../../generated/prisma/client.js';
 
 @Injectable()
 export class ApprovalUserRepository {

@@ -14,9 +14,9 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { Authority, SurveyStatus } from '../../../generated/prisma/enums.js';
-import { CreateSurveyFurnitureDetailDto } from '../../surveyFurnitureDetail/dto/create-survey-furniture-detail.dto.js';
-import { CreateSurveyHousingDetailDto } from '../../surveyHousingDetail/dto/create-survey-housing-detail.dto.js';
-import { CreateSurveyLostDetailDto } from '../../surveyLostDetail/dto/create-survey-lost-detail.dto.js';
+import { CreateSurveyFurnitureDetailDto } from '../../survey-furniture-detail/dto/create-survey-furniture-detail.dto.js';
+import { CreateSurveyHousingDetailDto } from '../../survey-housing-detail/dto/create-survey-housing-detail.dto.js';
+import { CreateSurveyLostDetailDto } from '../../survey-lost-detail/dto/create-survey-lost-detail.dto.js';
 import { DisplayName } from '../../../common/decorators/display-name.decorator.js';
 
 export {

@@ -7,7 +7,7 @@ import { SectorRepository } from './repositories/sector.repository.js';
 import { CreateSectorDto } from './dto/create-sector.dto.js';
 import { UpdateSectorDto } from './dto/update-sector.dto.js';
 import { QuerySectorDto } from './dto/query-sector.dto.js';
-import { ActivityHistoryService } from '../activityHistory/activity-history.service.js';
+import { ActivityHistoryService } from '../activity-history/activity-history.service.js';
 import type { JwtPayload } from '../../common/interfaces/jwt-payload.interface.js';
 
 @Injectable()
@@ -48,11 +48,7 @@ export class SectorService {
     return sector;
   }
 
-  async update(
-    id: number,
-    updateSectorDto: UpdateSectorDto,
-    user: JwtPayload,
-  ) {
+  async update(id: number, updateSectorDto: UpdateSectorDto, user: JwtPayload) {
     await this.findOne(id);
 
     if (updateSectorDto.parentId) {

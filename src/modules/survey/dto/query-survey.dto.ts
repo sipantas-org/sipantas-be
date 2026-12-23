@@ -7,7 +7,7 @@ import {
   IsString,
   IsNumberString,
 } from 'class-validator';
-import { QueryDefaultDto } from '../../../dto/query-default.dto.js';
+import { QueryDefaultDto } from '../../../common/dto/query-default.dto.js';
 import { Prisma } from '../../../generated/prisma/client.js';
 import { DisplayName } from '../../../common/decorators/display-name.decorator.js';
 

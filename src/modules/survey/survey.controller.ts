@@ -21,7 +21,6 @@ import { SurveyService } from './survey.service.js';
 import { CreateSurveyDto } from './dto/create-survey.dto.js';
 import { UpdateSurveyDto } from './dto/update-survey.dto.js';
 import { UpdateSurveyStatusDto } from './dto/update-survey-status.dto.js';
-import { UpdateSurveyComplainDto } from './dto/update-survey-complain.dto.js';
 import { QuerySurveyDto } from './dto/query-survey.dto.js';
 
 import { CombinedAuthGuard } from '../../common/guards/combine-auth.guard.js';

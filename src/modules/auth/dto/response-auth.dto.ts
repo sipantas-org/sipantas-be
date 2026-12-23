@@ -3,7 +3,7 @@ import { ApiProperty } from '@nestjs/swagger';
 import dayjs from 'dayjs';
 import utc from 'dayjs/plugin/utc.js';
 import timezone from 'dayjs/plugin/timezone.js';
-import { PaginationMetaDto } from '../../../dto/pagination-meta.dto.js';
+import { PaginationMetaDto } from '../../../common/dto/pagination-meta.dto.js';
 
 dayjs.extend(utc);
 dayjs.extend(timezone);

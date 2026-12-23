@@ -1,5 +1,5 @@
 import { IsEnum, IsOptional } from 'class-validator';
-import { QueryDefaultDto } from '../../../dto/query-default.dto.js';
+import { QueryDefaultDto } from '../../../common/dto/query-default.dto.js';
 import { SectorStatus } from '../../../generated/prisma/enums.js';
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { DisplayName } from '../../../common/decorators/display-name.decorator.js';

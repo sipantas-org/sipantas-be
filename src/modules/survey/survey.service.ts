@@ -7,30 +7,26 @@ import {
   SurveyRepository,
   CreateSurveyFileDetailItem,
 } from './repositories/survey.repository.js';
-import { PrismaService } from '../../prisma/prisma.service.js';
+import { SurveyReferenceRepository } from './repositories/survey-reference.repository.js';
 import { CreateSurveyDto, SurveyFileItemDto } from './dto/create-survey.dto.js';
 import { UpdateSurveyDto } from './dto/update-survey.dto.js';
 import { UpdateSurveyStatusDto } from './dto/update-survey-status.dto.js';
 import type { Prisma } from '../../generated/prisma/client.js';
-import {
-  ComplainStatus,
-  DamageLevel,
-  SurveyStatus,
-} from '../../generated/prisma/enums.js';
+import { SurveyStatus } from '../../generated/prisma/enums.js';
 import { QuerySurveyDto } from './dto/query-survey.dto.js';
-import { ActivityHistoryService } from '../activityHistory/activity-history.service.js';
+import { ActivityHistoryService } from '../activity-history/activity-history.service.js';
+import { calculateDamageLevelAndScore } from './utils/damage-level.util.js';
 
-const DAMAGE_SCORE_THRESHOLDS = {
-  HEAVY: 70,
-  MEDIUM: 30,
-  LIGHT: 20,
-} as const;
+/** Relasi wilayah opsional: id terisi = connect, string kosong/null = disconnect. */
+function connectOrDisconnect(id: string | null) {
+  return id ? { connect: { id } } : { disconnect: true };
+}
 
 @Injectable()
 export class SurveyService {
   constructor(
     private readonly surveyRepository: SurveyRepository,
-    private readonly prisma: PrismaService,
+    private readonly referenceRepository: SurveyReferenceRepository,
     private readonly activityHistoryService: ActivityHistoryService,
   ) {}
 
@@ -44,38 +40,6 @@ export class SurveyService {
       filePath: item.filePath,
       fileName: item.fileName,
     }));
-  }
-
-  private calculateDamageLevelAndScore(
-    housingDetails?: Array<{ score?: number | string }>,
-  ): { damageLevel: DamageLevel; totalScore: string } {
-    const totalHousingScore =
-      housingDetails && housingDetails.length > 0
-        ? housingDetails.reduce(
-            (sum, item) => sum + (Number(item.score) || 0),
-            0,
-          )
-        : null;
-
-    let damage: DamageLevel;
-    if (totalHousingScore !== null) {
-      if (totalHousingScore > DAMAGE_SCORE_THRESHOLDS.HEAVY) {
-        damage = DamageLevel.Berat;
-      } else if (totalHousingScore > DAMAGE_SCORE_THRESHOLDS.MEDIUM) {
-        damage = DamageLevel.Sedang;
-      } else if (totalHousingScore >= DAMAGE_SCORE_THRESHOLDS.LIGHT) {
-        damage = DamageLevel.Ringan;
-      } else {
-        damage = DamageLevel.TMK;
-      }
-    } else {
-      damage = DamageLevel.TMK;
-    }
-
-    return {
-      damageLevel: damage,
-      totalScore: totalHousingScore?.toString() ?? '',
-    };
   }
 
   async create(dto: CreateSurveyDto, userId: number) {
@@ -106,7 +70,7 @@ export class SurveyService {
     await this.validateUniqueHousingAssessmentParts(housingDetails);
 
     const { damageLevel, totalScore } =
-      this.calculateDamageLevelAndScore(housingDetails);
+      calculateDamageLevelAndScore(housingDetails);
 
     const data: Prisma.SurveyCreateInput = {
       ...rest,
@@ -121,14 +85,12 @@ export class SurveyService {
       ...(villageId ? { village: { connect: { id: villageId } } } : {}),
     };
 
-    const fileDetails = this.formatFiles(files);
-
     const created = await this.surveyRepository.createWithDetails({
       data,
       furnitureDetails,
       housingDetails,
       lostDetails,
-      fileDetails,
+      fileDetails: this.formatFiles(files),
     });
 
     if (created) {
@@ -170,6 +132,7 @@ export class SurveyService {
       );
     }
 
+    // Survei yang sedang diverifikasi (karena komplain) kembali ke Pending setelah diperbaiki
     const isOnVerification =
       survey.surveyStatus === SurveyStatus.OnVerification;
 
@@ -199,7 +162,7 @@ export class SurveyService {
 
     const damageAssessment =
       housingDetails !== undefined
-        ? this.calculateDamageLevelAndScore(housingDetails)
+        ? calculateDamageLevelAndScore(housingDetails)
         : undefined;
 
     const data: Prisma.SurveyUpdateInput = {
@@ -215,52 +178,29 @@ export class SurveyService {
         ? { volumeUnitOther: volumeUnitOther ?? '' }
         : {}),
       ...(provinceId !== undefined
-        ? provinceId
-          ? { province: { connect: { id: provinceId } } }
-          : { province: { disconnect: true } }
+        ? { province: connectOrDisconnect(provinceId) }
         : {}),
       ...(regencyId !== undefined
-        ? regencyId
-          ? { regency: { connect: { id: regencyId } } }
-          : { regency: { disconnect: true } }
+        ? { regency: connectOrDisconnect(regencyId) }
         : {}),
       ...(districtId !== undefined
-        ? districtId
-          ? { district: { connect: { id: districtId } } }
-          : { district: { disconnect: true } }
+        ? { district: connectOrDisconnect(districtId) }
         : {}),
       ...(villageId !== undefined
-        ? villageId
-          ? { village: { connect: { id: villageId } } }
-          : { village: { disconnect: true } }
+        ? { village: connectOrDisconnect(villageId) }
         : {}),
     };
-
-    const fileDetails =
-      files !== undefined ? this.formatFiles(files) : undefined;
 
     const updatedSurvey = await this.surveyRepository.updateWithDetails(id, {
       data,
       furnitureDetails,
       housingDetails,
       lostDetails,
-      fileDetails,
+      fileDetails: files !== undefined ? this.formatFiles(files) : undefined,
     });
 
     if (isOnVerification) {
-      const activeComplain = await this.prisma.surveyComplain.findFirst({
-        where: {
-          surveyId: id,
-          status: ComplainStatus.OnProgress,
-        },
-      });
-
-      if (activeComplain) {
-        await this.prisma.surveyComplain.update({
-          where: { complainId: activeComplain.complainId },
-          data: { status: ComplainStatus.Completed },
-        });
-      }
+      await this.referenceRepository.completeOnProgressComplain(id);
     }
 
     await this.activityHistoryService.record({
@@ -288,6 +228,7 @@ export class SurveyService {
       );
     }
 
+    // Transisi yang diizinkan: Pending -> OnBudgeting -> Completed
     switch (targetStatus) {
       case SurveyStatus.OnBudgeting:
         if (currentStatus !== SurveyStatus.Pending) {
@@ -345,6 +286,7 @@ export class SurveyService {
     return deleted;
   }
 
+  /** Semua pengecekan berjalan paralel; error pertama yang dilempar. */
   private async validateForeignEntities(params: {
     disasterId?: number;
     surveyorId?: number;
@@ -353,29 +295,26 @@ export class SurveyService {
     districtId?: string;
     villageId?: string;
   }) {
+    const repo = this.referenceRepository;
     const validations: Promise<void>[] = [];
 
-    if (params.disasterId !== undefined) {
+    const assertExists = (check: Promise<boolean>, message: string) =>
       validations.push(
-        (async () => {
-          const disaster = await this.prisma.disaster.findUnique({
-            where: { disasterId: params.disasterId },
-            select: { disasterId: true },
-          });
-          if (!disaster) {
-            throw new NotFoundException(`Bencana tidak ditemukan`);
-          }
-        })(),
+        check.then((exists) => {
+          if (!exists) throw new NotFoundException(message);
+        }),
+      );
+
+    if (params.disasterId !== undefined) {
+      assertExists(
+        repo.disasterExists(params.disasterId),
+        'Bencana tidak ditemukan',
       );
     }
 
     if (params.surveyorId !== undefined) {
       validations.push(
-        (async () => {
-          const surveyor = await this.prisma.userSurveyor.findUnique({
-            where: { surveyorId: params.surveyorId },
-            select: { surveyorId: true, provinceId: true, regencyId: true },
-          });
+        repo.findSurveyorArea(params.surveyorId).then((surveyor) => {
           if (!surveyor) {
             throw new NotFoundException(`Surveyor tidak ditemukan`);
           }
@@ -387,63 +326,32 @@ export class SurveyService {
               'Provinsi dan kabupaten/kota survei harus sesuai dengan wilayah tugas surveyor',
             );
           }
-        })(),
+        }),
       );
     }
 
     if (params.provinceId) {
-      validations.push(
-        (async () => {
-          const province = await this.prisma.masterAreaProvince.findUnique({
-            where: { id: params.provinceId },
-            select: { id: true },
-          });
-          if (!province) {
-            throw new NotFoundException(`Provinsi tidak ditemukan`);
-          }
-        })(),
+      assertExists(
+        repo.provinceExists(params.provinceId),
+        'Provinsi tidak ditemukan',
       );
     }
-
     if (params.regencyId) {
-      validations.push(
-        (async () => {
-          const regency = await this.prisma.masterAreaRegency.findUnique({
-            where: { id: params.regencyId },
-            select: { id: true },
-          });
-          if (!regency) {
-            throw new NotFoundException(`Kabupaten/Kota tidak ditemukan`);
-          }
-        })(),
+      assertExists(
+        repo.regencyExists(params.regencyId),
+        'Kabupaten/Kota tidak ditemukan',
       );
     }
-
     if (params.districtId) {
-      validations.push(
-        (async () => {
-          const district = await this.prisma.masterAreaDistrict.findUnique({
-            where: { id: params.districtId },
-            select: { id: true },
-          });
-          if (!district) {
-            throw new NotFoundException(`Kecamatan tidak ditemukan`);
-          }
-        })(),
+      assertExists(
+        repo.districtExists(params.districtId),
+        'Kecamatan tidak ditemukan',
       );
     }
-
     if (params.villageId) {
-      validations.push(
-        (async () => {
-          const village = await this.prisma.masterAreaVillage.findUnique({
-            where: { id: params.villageId },
-            select: { id: true },
-          });
-          if (!village) {
-            throw new NotFoundException(`Kelurahan/Desa tidak ditemukan`);
-          }
-        })(),
+      assertExists(
+        repo.villageExists(params.villageId),
+        'Kelurahan/Desa tidak ditemukan',
       );
     }
 
@@ -464,21 +372,17 @@ export class SurveyService {
       if (item.housingAssessmentPartId) {
         partIds.push(item.housingAssessmentPartId);
       } else if (item.housingDamageAssessmentId) {
-        const damageAssessment =
-          await this.prisma.housingDamageAssessment.findUnique({
-            where: {
-              housingDamageAssessmentId: item.housingDamageAssessmentId,
-            },
-            select: { housingAssessmentPartId: true },
-          });
-        if (damageAssessment?.housingAssessmentPartId) {
-          partIds.push(damageAssessment.housingAssessmentPartId);
+        const partId =
+          await this.referenceRepository.findHousingAssessmentPartId(
+            item.housingDamageAssessmentId,
+          );
+        if (partId) {
+          partIds.push(partId);
         }
       }
     }
 
-    const uniquePartIds = new Set(partIds);
-    if (uniquePartIds.size !== partIds.length) {
+    if (new Set(partIds).size !== partIds.length) {
       throw new BadRequestException(
         'Setiap bagian rumah hanya boleh dinilai maksimal 1 kali dalam tiap survei.',
       );

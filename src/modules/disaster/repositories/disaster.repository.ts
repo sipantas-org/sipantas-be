@@ -7,6 +7,7 @@ import { QueryDisasterDto } from '../dto/query-disaster.dto.js';
 import { DisasterResponseDto } from '../dto/response-disaster.dto.js';
 import { findPage } from '../../../common/utils/pagination.util.js';
 import { buildPrismaWhere } from '../../../common/utils/filter-data.util.js';
+import { parseMonthRange } from '../../../common/utils/date.util.js';
 
 const withAreaNames = {
   province: { select: { name: true } },
@@ -38,12 +39,7 @@ export class DisasterRepository {
     });
 
     if (disasterDate) {
-      const [yearStr, monthStr] = disasterDate.split('-');
-      const year = parseInt(yearStr, 10);
-      const month = parseInt(monthStr, 10);
-      const startDate = new Date(Date.UTC(year, month - 1, 1, 0, 0, 0, 0));
-      const nextMonthStartDate = new Date(Date.UTC(year, month, 1, 0, 0, 0, 0));
-
+      const { startDate, nextMonthStartDate } = parseMonthRange(disasterDate);
       where.disasterDate = {
         gte: startDate,
         lt: nextMonthStartDate,
@@ -93,7 +89,7 @@ export class DisasterRepository {
   }
 
   async findById(disasterId: number) {
-    const data = this.prisma.disaster.findUnique({
+    const data = await this.prisma.disaster.findUnique({
       where: { disasterId },
       omit: {
         provinceId: true,
@@ -112,7 +108,17 @@ export class DisasterRepository {
     return formattedData;
   }
 
-  async update(disasterId: number, data: any): Promise<Disaster> {
+  /** Jumlah bencana dengan disasterDate di rentang [startDate, endDate). */
+  async countByDateRange(startDate: Date, endDate: Date): Promise<number> {
+    return this.prisma.disaster.count({
+      where: { disasterDate: { gte: startDate, lt: endDate } },
+    });
+  }
+
+  async update(
+    disasterId: number,
+    data: Prisma.DisasterUncheckedUpdateInput,
+  ): Promise<Disaster> {
     return this.prisma.disaster.update({
       where: { disasterId },
       data,

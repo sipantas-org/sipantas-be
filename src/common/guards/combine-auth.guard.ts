@@ -1,16 +1,22 @@
-// src/common/guards/combined-auth.guard.ts
 import {
   CanActivate,
   ExecutionContext,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { BasicAuthGuard } from './basic-auth.guard.js';
 import { JwtAuthGuard } from './jwt-auth.guard.js';
+
+/** Menerima header `Authorization` dengan skema Basic atau Bearer (JWT). */
 @Injectable()
 export class CombinedAuthGuard implements CanActivate {
-  private readonly basicAuthGuard = new BasicAuthGuard();
+  private readonly basicAuthGuard: BasicAuthGuard;
   private readonly jwtAuthGuard = new JwtAuthGuard();
+
+  constructor(configService: ConfigService) {
+    this.basicAuthGuard = new BasicAuthGuard(configService);
+  }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest();

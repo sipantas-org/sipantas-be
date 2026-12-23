@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service.js';
 import type { Prisma } from '../../../generated/prisma/client.js';
-import type { UserAdmin } from '../entities/auth.entity.js';
+import type { UserAdmin } from '../../../generated/prisma/client.js';
 
 @Injectable()
 export class UserAdminRepository {
@@ -49,6 +49,17 @@ export class UserAdminRepository {
       }),
       this.prisma.userAdmin.count({ where }),
     ]);
+  }
+
+  update(
+    idAdmin: number,
+    data: Prisma.UserAdminUncheckedUpdateInput,
+    tx?: Prisma.TransactionClient,
+  ): Promise<UserAdmin> {
+    return (tx ?? this.prisma).userAdmin.update({
+      where: { adminId: idAdmin },
+      data,
+    });
   }
 
   updateLastLogin(idAdmin: number, lastLogin: Date): Promise<UserAdmin> {

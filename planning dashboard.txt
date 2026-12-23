@@ -1,0 +1,369 @@
+Implementation Plan - Dashboard Analitik Pascabencana
+Problem Statement
+Dasbor SIPANTAS saat ini menyediakan ringkasan angka, tetapi belum menyediakan analitik terfilter untuk tren kejadian bencana, jumlah rumah terdampak, tingkat kerusakan per wilayah, status penanganan, komplain, dan penganggaran. API baru perlu mendukung visualisasi peta interaktif tanpa mengubah kontrak endpoint dashboard yang sudah ada.
+
+Requirements
+Indikator
+Satu Survey mewakili satu rumah.
+Tren kejadian dihitung dari jumlah record Disaster berdasarkan disasterDate per bulan.
+Jumlah komplain adalah jumlah record SurveyComplain.
+Progres penganggaran adalah jumlah rumah dengan status OnBudgeting.
+Status penanganan menampilkan lima status secara terpisah:
+Pending
+OnComplain
+OnVerification
+OnBudgeting
+Completed
+Tingkat kerusakan menampilkan:
+Berat
+Sedang
+Ringan
+TMK
+Filter global
+Periode awal dan akhir.
+Kategori bencana.
+ID kejadian bencana.
+Provinsi.
+Kabupaten/kota.
+Semua filter periode didasarkan pada Disaster.disasterDate.
+Peta interaktif
+Warna polygon ditentukan oleh jumlah rumah, yaitu jumlah Survey.
+Drill-down: provinsi → kabupaten/kota → kecamatan → desa.
+Respons menyediakan kode wilayah, nama, jumlah rumah, dan rincian tingkat kerusakan.
+Backend tidak menyediakan GeoJSON.
+Frontend mencocokkan regionId dari API dengan kode wilayah pada GeoJSON.
+Survei tanpa data wilayah yang dibutuhkan tidak dimasukkan ke agregasi peta.
+Wilayah tanpa survei tetap dikembalikan dengan nilai nol agar semua polygon bisa ditampilkan.
+Akses dan kompatibilitas
+Hanya admin dengan role Administrator atau Monitoring.
+Endpoint dashboard yang sudah ada tetap dipertahankan tanpa perubahan kontrak.
+Implementasi hanya mencakup backend.
+Current State and Research Findings
+Dashboard saat ini mempunyai enam endpoint admin, tetapi belum mendukung filter global.
+Tren bulanan yang ada menghitung Survey.createdAt, bukan Disaster.disasterDate.
+Status OnComplain pada endpoint lama digabung ke OnVerification.
+Belum tersedia agregasi komplain dan wilayah.
+Schema saat ini sudah cukup untuk kebutuhan yang disepakati. Tidak diperlukan kolom bisnis baru.
+Index yang mendukung agregasi dashboard masih sangat terbatas.
+Prisma groupBy() mendukung filter melalui where sebelum data dikelompokkan. Ini cocok untuk status, tingkat kerusakan, dan wilayah.
+Tren bulanan memerlukan date_trunc('month', ...). Query akan memakai $queryRaw tagged template agar parameter tetap di-escape.
+Penambahan index harus mengikuti pola filter dan hasil EXPLAIN, khususnya urutan kolom paling kiri pada index gabungan.
+Referensi penelitian:
+
+Prisma aggregation and groupBy
+Prisma safe raw queries
+PostgreSQL date_trunc
+PostgreSQL multicolumn indexes
+PostgreSQL EXPLAIN
+Proposed API
+Semua endpoint baru berada di bawah:
+
+text
+
+/api/dashboard/analytics
+Query bersama
+text
+
+startMonth=2025-01
+endMonth=2025-12
+disasterCategory=Banjir
+disasterId=12
+provinceId=32
+regencyId=32.03
+Aturan:
+
+startMonth dan endMonth menggunakan format YYYY-MM.
+Jika keduanya tidak dikirim, default adalah 12 bulan terakhir.
+Jika hanya salah satu dikirim, respons 400.
+startMonth tidak boleh melewati endMonth.
+Filter digabung menggunakan operasi AND.
+disasterCategory dibandingkan secara case-insensitive.
+Jika provinceId dan regencyId dikirim bersama, backend memastikan kabupaten/kota tersebut berada di provinsi yang dipilih.
+Endpoint ringkasan
+http
+
+GET /api/dashboard/analytics/overview
+json
+
+{
+  "totalDisasters": 12,
+  "totalHouses": 450,
+  "totalComplaints": 26,
+  "housesOnBudgeting": 85
+}
+totalDisasters memakai lokasi pada Disaster, sedangkan rumah, komplain, dan penganggaran memakai lokasi rumah pada Survey.
+
+Endpoint tren bencana
+http
+
+GET /api/dashboard/analytics/disaster-trend
+json
+
+[
+  {
+    "period": "2025-01",
+    "disasterCount": 2
+  },
+  {
+    "period": "2025-02",
+    "disasterCount": 0
+  }
+]
+Bulan tanpa kejadian tetap dikembalikan dengan nilai nol. Field period memakai YYYY-MM agar tidak ambigu lintas tahun.
+
+Endpoint distribusi kerusakan
+http
+
+GET /api/dashboard/analytics/damage-distribution
+json
+
+[
+  {
+    "key": "Berat",
+    "label": "Rusak Berat",
+    "count": 30,
+    "percentage": 25
+  }
+]
+Persentase dihitung terhadap seluruh rumah, termasuk TMK.
+
+Endpoint status penanganan
+http
+
+GET /api/dashboard/analytics/handling-status
+json
+
+[
+  {
+    "key": "OnComplain",
+    "label": "Dalam Komplain",
+    "count": 12,
+    "percentage": 2.67
+  }
+]
+Endpoint baru tidak menggabungkan OnComplain dengan OnVerification.
+
+Endpoint peta dan drill-down
+http
+
+GET /api/dashboard/analytics/regions/:level?parentId=...
+Nilai level:
+
+province, tanpa parentId.
+regency, parentId adalah ID provinsi.
+district, parentId adalah ID kabupaten/kota.
+village, parentId adalah ID kecamatan.
+Contoh:
+
+http
+
+GET /api/dashboard/analytics/regions/regency?parentId=32
+json
+
+{
+  "level": "regency",
+  "parentId": "32",
+  "items": [
+    {
+      "regionId": "32.03",
+      "regionName": "Kabupaten Cianjur",
+      "totalHouses": 120,
+      "damage": {
+        "heavy": 30,
+        "medium": 45,
+        "light": 35,
+        "notClassified": 10
+      }
+    }
+  ]
+}
+Daftar wilayah diambil dari master wilayah, lalu hasil agregasi survei digabungkan berdasarkan ID. Karena itu, wilayah tanpa survei tetap muncul dengan nilai nol.
+
+Architecture
+mermaid
+
+
+
+
+regionId dan metrics
+
+join berdasarkan kode wilayah
+
+Frontend Dashboard
+
+Dashboard Analytics Controller
+
+Validated Analytics Query DTO
+
+Dashboard Analytics Service
+
+Analytics Mapper
+
+Dashboard Analytics Repository
+
+PostgreSQL via Prisma
+
+GeoJSON di Frontend
+
+Alur drill-down:
+
+mermaid
+
+
+
+
+Klik provinceId
+
+Klik regencyId
+
+Klik districtId
+
+Province Map
+
+Regency API
+
+District API
+
+Village API
+
+Scope Exclusions
+Penyimpanan atau pengiriman GeoJSON.
+Implementasi frontend dan chart.
+Nilai pencairan atau realisasi anggaran.
+Persentase progres fisik.
+Histori perpindahan status dan perhitungan SLA.
+Perubahan kontrak endpoint dashboard lama.
+Penambahan master kategori bencana. disasterCategory tetap mengikuti string yang tersedia sekarang.
+Task Breakdown
+Task 1: Bangun fondasi API analitik dan endpoint ringkasan terfilter
+
+Objective: Menambahkan controller, service, repository, DTO query, dan response DTO analitik tanpa mengubah dashboard lama.
+Implementation guidance:
+Buat area terpisah di dalam DashboardModule, misalnya dashboard/analytics/.
+Tambahkan DashboardAnalyticsQueryDto dengan validasi format bulan, ID bencana, dan kode wilayah.
+Buat helper yang mengubah rentang bulan menjadi batas awal inklusif dan awal bulan berikutnya sebagai batas akhir eksklusif.
+Terapkan JwtAuthGuard, AdminRoleGuard, dan @AdminRoles(AdminRole.Administrator, AdminRole.Monitoring).
+Implementasikan GET /dashboard/analytics/overview.
+Gunakan Promise.all untuk empat count independen.
+Hitung rumah dengan Survey.count(), bukan SurveyHousingDetail.totalUnit.
+Test requirements:
+Tulis test sebelum implementasi untuk validasi YYYY-MM, pasangan tanggal, urutan periode, ID numerik, dan role.
+Uji setiap filter secara terpisah dan gabungan.
+Uji bahwa survei tanpa wilayah tidak memengaruhi filter wilayah.
+Uji empat nilai ringkasan dengan repository mock.
+Demo: Memanggil endpoint overview tanpa filter dan dengan kombinasi periode, kategori, bencana, provinsi, serta kabupaten/kota.
+Task 2: Tambahkan tren kejadian bencana bulanan
+
+Objective: Menyediakan deret waktu jumlah kejadian berdasarkan Disaster.disasterDate.
+Implementation guidance:
+Tambahkan GET /dashboard/analytics/disaster-trend.
+Gunakan PostgreSQL date_trunc('month', "disasterDate").
+Bangun kondisi raw SQL dengan Prisma.sql dan $queryRaw tagged template. Jangan menggunakan $queryRawUnsafe.
+Isi bulan tanpa kejadian dengan nol di mapper/service.
+Kembalikan periode sebagai YYYY-MM.
+Test requirements:
+Uji rentang lintas tahun, bulan kosong, satu kejadian per bulan, dan beberapa kejadian pada bulan yang sama.
+Uji kombinasi filter kategori, bencana, provinsi, dan kabupaten/kota.
+Uji bahwa query hanya menghitung Disaster, bukan Survey.
+Demo: Rentang enam bulan selalu menghasilkan enam titik, termasuk bulan yang bernilai nol.
+Task 3: Tambahkan distribusi kerusakan dan status penanganan
+
+Objective: Menyediakan data untuk chart tingkat kerusakan dan alur penanganan dengan filter yang sama.
+Implementation guidance:
+Tambahkan endpoint damage-distribution dan handling-status.
+Gunakan Prisma groupBy() dengan filter diterapkan sebelum pengelompokan.
+Buat mapper baru untuk mengisi kategori yang tidak terdapat dalam hasil database dengan nol.
+Tampilkan lima status survei secara terpisah pada endpoint baru.
+Hitung persentase dengan denominator seluruh rumah yang lolos filter dan hasil 0 ketika denominator kosong.
+Test requirements:
+Uji zero-fill untuk kategori/status yang tidak memiliki data.
+Uji persentase, pembulatan, dan denominator nol.
+Uji bahwa OnComplain tidak digabung dengan OnVerification.
+Uji filter periode melalui relasi Survey.disaster.disasterDate.
+Demo: Dua endpoint menghasilkan payload lengkap untuk chart meskipun beberapa kategori bernilai nol.
+Task 4: Sediakan agregasi peta tingkat provinsi
+
+Objective: Menghasilkan data peta nasional berdasarkan jumlah rumah per provinsi.
+Implementation guidance:
+Implementasikan level province pada endpoint wilayah.
+Ambil seluruh master provinsi.
+Kelompokkan survei berdasarkan provinceId dan damageLevel.
+Gabungkan hasil agregasi dengan master provinsi berdasarkan ID.
+Abaikan survei dengan provinceId = null.
+Kembalikan provinsi tanpa survei dengan seluruh nilai nol.
+Urutkan hasil secara deterministik berdasarkan kode wilayah.
+Test requirements:
+Uji satu survei dihitung sebagai satu rumah.
+Uji rincian setiap tingkat kerusakan.
+Uji wilayah kosong, kode wilayah, nama wilayah, dan survei tanpa provinsi.
+Uji filter global pada hasil peta.
+Demo: Endpoint mengembalikan semua provinsi dengan regionId, regionName, totalHouses, dan rincian kerusakan.
+Task 5: Lengkapi drill-down kabupaten/kota, kecamatan, dan desa
+
+Objective: Memungkinkan frontend meminta child region setelah pengguna mengklik polygon.
+Implementation guidance:
+Tambahkan level regency, district, dan village.
+Wajibkan parentId untuk semua level selain provinsi.
+Gunakan method repository tetap per level, bukan interpolasi nama tabel atau kolom dari input.
+Validasi bahwa parent region ada.
+Validasi konsistensi provinceId, regencyId, dan parentId.
+Gunakan bentuk response yang sama untuk seluruh level.
+Test requirements:
+Uji alur provinsi → kabupaten/kota → kecamatan → desa.
+Uji parent tidak ditemukan, parent kosong, level tidak valid, dan kombinasi filter yang bertentangan.
+Uji child region tanpa survei tetap bernilai nol.
+Uji survei tanpa kode pada level yang diminta diabaikan.
+Demo: Menggunakan satu rangkaian request untuk menelusuri sebuah provinsi sampai daftar desa.
+Task 6: Verifikasi query pada database pengujian dan tambahkan index terukur
+
+Objective: Menjaga waktu respons agregasi tanpa menambah index yang tidak digunakan.
+Implementation guidance:
+Gunakan database khusus pengujian melalui TEST_DATABASE_URL, bukan database produksi.
+Isi fixture yang mencakup beberapa bulan, bencana, wilayah, status, tingkat kerusakan, dan komplain.
+Jalankan EXPLAIN (ANALYZE, BUFFERS) pada query utama.
+Kandidat index awal:
+Disaster(disasterDate)
+Disaster(disasterCategory, disasterDate)
+Disaster(provinceId, regencyId, disasterDate)
+Survey(disasterId)
+Survey(disasterId, surveyStatus)
+Survey(provinceId, regencyId)
+Survey(regencyId, districtId)
+Survey(districtId, villageId)
+SurveyComplain(surveyId)
+Tambahkan hanya index yang terbukti membantu query aktual, lalu buat migration Prisma.
+Test requirements:
+Integration test membandingkan hasil agregasi dengan fixture yang diketahui.
+Jalankan query plan sebelum dan sesudah index.
+Verifikasi migration dapat diterapkan pada database kosong dan database berisi fixture.
+Demo: Menampilkan hasil agregasi yang benar serta perbandingan query plan sebelum dan sesudah index terpilih.
+Task 7: Integrasikan dokumentasi, kontrak, dan regression test
+
+Objective: Menyelesaikan seluruh wiring serta memastikan fitur baru tidak merusak dashboard dan API lama.
+Implementation guidance:
+Daftarkan controller dan provider analitik melalui DashboardModule.
+Dokumentasikan semua query dan response DTO di Swagger.
+Tambahkan contoh alur drill-down serta aturan pencocokan regionId dengan GeoJSON ke README.
+Jelaskan bahwa total peta dapat berbeda dari total ringkasan karena data wilayah kosong diabaikan.
+Pertahankan response wrapper global yang sudah ada.
+Test requirements:
+E2E untuk akses Administrator, Monitoring, surveyor, token tidak valid, dan tanpa token.
+Contract test untuk seluruh endpoint baru.
+Regression test bahwa endpoint dashboard lama mempertahankan path dan bentuk respons.
+Jalankan typecheck, lint, unit test, integration test, E2E test, dan build.
+Demo: Swagger memperlihatkan endpoint analitik lengkap; semua visualisasi dapat memperoleh data melalui API baru, dan endpoint lama tetap berfungsi.
+Success Criteria
+Semua endpoint baru memakai filter yang konsisten.
+Tren benar-benar berasal dari Disaster.disasterDate.
+Jumlah rumah selalu berasal dari jumlah Survey.
+Peta mendukung empat tingkat wilayah dan memakai kode master wilayah.
+Kategori/status tanpa data tetap dikembalikan dengan nilai nol.
+Survei dengan wilayah kosong tidak masuk agregasi peta.
+Komplain dan rumah dalam penganggaran muncul pada ringkasan.
+Admin Administrator dan Monitoring dapat mengakses; user lain ditolak.
+Tidak ada perubahan kontrak endpoint dashboard lama.
+Tidak ada raw query yang menggabungkan input pengguna secara tidak aman.
+Build, lint, unit test, integration test, dan E2E test lulus.
+Validasi query database, migration, dan EXPLAIN ANALYZE memerlukan akses ke database pengujian yang dapat dijangkau. Build, lint, dan unit test tetap dapat dijalankan tanpa koneksi database.
+
+Does this plan look good, or would you like me to adjust anything?

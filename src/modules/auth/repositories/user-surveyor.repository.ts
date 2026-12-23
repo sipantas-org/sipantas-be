@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service.js';
 import type { Prisma } from '../../../generated/prisma/client.js';
-import type { UserSurveyor } from '../entities/auth.entity.js';
+import type { UserSurveyor } from '../../../generated/prisma/client.js';
 
 const withAreaNames = {
   province: { select: { name: true } },
@@ -74,6 +74,26 @@ export class UserSurveyorRepository {
     return this.prisma.userSurveyor.findUnique({
       where: { email: email },
       include: withAreaNames,
+    });
+  }
+
+  /** Cek keberadaan email tanpa memuat relasi. */
+  async emailExists(email: string): Promise<boolean> {
+    const row = await this.prisma.userSurveyor.findUnique({
+      where: { email },
+      select: { surveyorId: true },
+    });
+    return row !== null;
+  }
+
+  update(
+    idSurveyor: number,
+    data: Prisma.UserSurveyorUncheckedUpdateInput,
+    tx?: Prisma.TransactionClient,
+  ): Promise<UserSurveyor> {
+    return (tx ?? this.prisma).userSurveyor.update({
+      where: { surveyorId: idSurveyor },
+      data,
     });
   }
 

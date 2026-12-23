@@ -1,39 +1,31 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { DisasterRepository } from './repositories/disaster.repository.js';
-import { PrismaService } from '../../prisma/prisma.service.js';
+import { parseMonthRange } from '../../common/utils/date.util.js';
 import { CreateDisasterDto } from './dto/create-disaster.dto.js';
 import { UpdateDisasterDto } from './dto/update-disaster.dto.js';
 import { QueryDisasterDto } from './dto/query-disaster.dto.js';
 import { plainToInstance } from 'class-transformer';
 import { DisasterResponseDto } from './dto/response-disaster.dto.js';
-import { ActivityHistoryService } from '../activityHistory/activity-history.service.js';
+import { ActivityHistoryService } from '../activity-history/activity-history.service.js';
 import type { JwtPayload } from '../../common/interfaces/jwt-payload.interface.js';
 
 @Injectable()
 export class DisasterService {
   constructor(
     private readonly disasterRepository: DisasterRepository,
-    private readonly prisma: PrismaService,
     private readonly activityHistoryService: ActivityHistoryService,
   ) {}
 
   async create(createDisasterDto: CreateDisasterDto, user: JwtPayload) {
-    const [yearStr, monthStr] = createDisasterDto.disasterDate.split('-');
-    const year = parseInt(yearStr, 10);
-    const month = parseInt(monthStr, 10);
+    // Tanggal bencana disimpan sebagai tanggal 1 di bulan dan tahun tersebut
+    const { year, month, startDate, nextMonthStartDate } = parseMonthRange(
+      createDisasterDto.disasterDate,
+    );
 
-    // Set default tanggal ke tanggal 1 di bulan dan tahun tersebut
-    const startDate = new Date(Date.UTC(year, month - 1, 1, 0, 0, 0, 0));
-    const nextMonthStartDate = new Date(Date.UTC(year, month, 1, 0, 0, 0, 0));
-
-    const count = await this.prisma.disaster.count({
-      where: {
-        disasterDate: {
-          gte: startDate,
-          lt: nextMonthStartDate,
-        },
-      },
-    });
+    const count = await this.disasterRepository.countByDateRange(
+      startDate,
+      nextMonthStartDate,
+    );
 
     const sequence = String(count + 1).padStart(3, '0');
     const monthPadded = String(month).padStart(2, '0');
@@ -77,13 +69,9 @@ export class DisasterService {
   ) {
     await this.findOne(id); // Ensure entity exists before updating
 
-    let disasterDate: Date | undefined;
-    if (updateDisasterDto.disasterDate) {
-      const [yearStr, monthStr] = updateDisasterDto.disasterDate.split('-');
-      const year = parseInt(yearStr, 10);
-      const month = parseInt(monthStr, 10);
-      disasterDate = new Date(Date.UTC(year, month - 1, 1, 0, 0, 0, 0));
-    }
+    const disasterDate = updateDisasterDto.disasterDate
+      ? parseMonthRange(updateDisasterDto.disasterDate).startDate
+      : undefined;
 
     const result = await this.disasterRepository.update(id, {
       ...updateDisasterDto,

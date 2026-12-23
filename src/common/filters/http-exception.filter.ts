@@ -4,14 +4,20 @@ import {
   ArgumentsHost,
   HttpException,
   HttpStatus,
+  Logger,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
 import dayjs from 'dayjs';
 import utc from 'dayjs/plugin/utc.js';
 import timezone from 'dayjs/plugin/timezone.js';
 
+dayjs.extend(utc);
+dayjs.extend(timezone);
+
 @Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
+  private readonly logger = new Logger(HttpExceptionFilter.name);
+
   catch(exception: unknown, host: ArgumentsHost) {
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
@@ -27,10 +33,18 @@ export class HttpExceptionFilter implements ExceptionFilter {
         ? exception.getResponse()
         : 'Internal server error';
 
-    console.log(exception);
-
-    dayjs.extend(utc);
-    dayjs.extend(timezone);
+    if (status >= 500) {
+      this.logger.error(
+        `${request.method} ${request.url}`,
+        exception instanceof Error ? exception.stack : String(exception),
+      );
+    } else {
+      this.logger.warn(
+        `${request.method} ${request.url} -> ${status}: ${
+          exception instanceof Error ? exception.message : String(exception)
+        }`,
+      );
+    }
 
     const dateTime = dayjs().tz('Asia/Jakarta').format('YYYY-MM-DD HH:mm:ss');
 
@@ -43,7 +57,6 @@ export class HttpExceptionFilter implements ExceptionFilter {
       typeof exceptionResponse === 'object' &&
       exceptionResponse.message
     ) {
-      // console.log(exceptionResponse.message);
       message = Array.isArray(exceptionResponse.message)
         ? 'Error Validation'
         : exceptionResponse.message;
